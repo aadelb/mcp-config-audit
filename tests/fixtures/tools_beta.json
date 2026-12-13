@@ -1,0 +1,12 @@
+[
+  {
+    "name": "search",
+    "description": "Search the beta knowledge base.",
+    "inputSchema": { "type": "object" }
+  },
+  {
+    "name": "beta_note",
+    "description": "Beta-specific helper.",
+    "inputSchema": { "type": "object" }
+  }
+]

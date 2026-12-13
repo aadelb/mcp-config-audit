@@ -1,0 +1,115 @@
+"""Unit tests for the core data model."""
+
+from __future__ import annotations
+
+import pytest
+
+from mcp_config_audit.models import (
+    Check,
+    McpAuditError,
+    ServerConfig,
+    Severity,
+    ToolDef,
+    make_finding,
+)
+
+
+def test_severity_ordering() -> None:
+    assert Severity.LOW.rank < Severity.MEDIUM.rank < Severity.HIGH.rank
+
+
+def test_severity_sarif_levels() -> None:
+    assert Severity.HIGH.sarif_level == "error"
+    assert Severity.MEDIUM.sarif_level == "warning"
+    assert Severity.LOW.sarif_level == "note"
+
+
+def test_server_config_from_mapping_full() -> None:
+    server = ServerConfig.from_mapping(
+        "name",
+        {"command": "npx", "args": ["a", "b"], "env": {"K": "v"}, "url": "https://x.example"},
+    )
+    assert server.name == "name"
+    assert server.command == "npx"
+    assert server.args == ("a", "b")
+    assert dict(server.env) == {"K": "v"}
+    assert server.url == "https://x.example"
+
+
+def test_server_config_defaults() -> None:
+    server = ServerConfig.from_mapping("name", {})
+    assert server.command is None
+    assert server.args == ()
+    assert dict(server.env) == {}
+    assert server.url is None
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        {"command": 7},
+        {"args": "nope"},
+        {"args": [1, 2]},
+        {"env": {"K": 3}},
+        {"env": "nope"},
+        {"url": []},
+    ],
+)
+def test_server_config_rejects_bad_shapes(raw: dict[str, object]) -> None:
+    with pytest.raises(McpAuditError):
+        ServerConfig.from_mapping("name", raw)
+
+
+def test_tool_def_from_mapping() -> None:
+    tool = ToolDef.from_mapping(
+        {"name": "t", "description": "d", "inputSchema": {"type": "object"}}
+    )
+    assert tool.name == "t"
+    assert tool.description == "d"
+    assert dict(tool.input_schema) == {"type": "object"}
+
+
+def test_tool_def_description_defaults_to_empty() -> None:
+    tool = ToolDef.from_mapping({"name": "t"})
+    assert tool.description == ""
+    assert dict(tool.input_schema) == {}
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        {"description": "no name"},
+        {"name": ""},
+        {"name": 3},
+        {"name": "t", "description": 1},
+        {"name": "t", "inputSchema": []},
+    ],
+)
+def test_tool_def_rejects_bad_shapes(raw: dict[str, object]) -> None:
+    with pytest.raises(McpAuditError):
+        ToolDef.from_mapping(raw)
+
+
+def test_canonical_json_is_key_order_independent() -> None:
+    first = ToolDef.from_mapping(
+        {"inputSchema": {"b": 1, "a": {"d": 2, "c": 3}}, "name": "t", "description": "x"}
+    )
+    second = ToolDef.from_mapping(
+        {"name": "t", "description": "x", "inputSchema": {"a": {"c": 3, "d": 2}, "b": 1}}
+    )
+    assert first.canonical_json() == second.canonical_json()
+    assert " " not in first.canonical_json()
+
+
+def test_make_finding_inherits_check_metadata() -> None:
+    check = Check(
+        check_id="MCP999",
+        severity=Severity.LOW,
+        title="t",
+        rationale="r",
+        remediation="fix",
+    )
+    finding = make_finding(check, source="s.json", server="srv", message="m")
+    assert finding.check_id == "MCP999"
+    assert finding.severity is Severity.LOW
+    assert finding.tool is None

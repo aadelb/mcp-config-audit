@@ -1,0 +1,12 @@
+[
+  {
+    "name": "search",
+    "description": "Search the alpha knowledge base.",
+    "inputSchema": { "type": "object" }
+  },
+  {
+    "name": "alpha_only",
+    "description": "Alpha-specific helper.",
+    "inputSchema": { "type": "object" }
+  }
+]

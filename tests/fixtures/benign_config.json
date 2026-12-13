@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "docs-filesystem": {
+      "command": "npx",
+      "args": ["@modelcontextprotocol/server-filesystem@2025.11.25", "/srv/docs"],
+      "env": { "LOG_LEVEL": "info" }
+    },
+    "weather-remote": {
+      "url": "https://mcp.example.org/weather",
+      "type": "http"
+    }
+  }
+}

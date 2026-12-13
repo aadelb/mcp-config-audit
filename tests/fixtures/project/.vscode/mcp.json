@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "editor-helper": {
+      "command": "npx",
+      "args": ["helper@3.1.4"]
+    }
+  }
+}
