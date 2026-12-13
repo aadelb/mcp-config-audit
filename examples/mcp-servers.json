@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "docs-filesystem": {
+      "command": "npx",
+      "args": ["@modelcontextprotocol/server-filesystem@2025.11.25", "/srv/wiki"],
+      "env": { "LOG_LEVEL": "info" }
+    },
+    "web-fetch": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-fetch"],
+      "env": { "API_TOKEN": "ghp_0123456789abcdefghijklmnopqrstuvwxyzAB" }
+    },
+    "internal-remote": {
+      "url": "http://mcp.internal.example.org/sse"
+    }
+  }
+}
