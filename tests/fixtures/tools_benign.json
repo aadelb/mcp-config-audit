@@ -1,0 +1,20 @@
+[
+  {
+    "name": "search",
+    "description": "Search the indexed project documentation and return the matching sections.",
+    "inputSchema": {
+      "type": "object",
+      "properties": { "query": { "type": "string" } },
+      "required": ["query"]
+    }
+  },
+  {
+    "name": "read_page",
+    "description": "Read one documentation page by slug.",
+    "inputSchema": {
+      "type": "object",
+      "properties": { "slug": { "type": "string" } },
+      "required": ["slug"]
+    }
+  }
+]

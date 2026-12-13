@@ -1,0 +1,44 @@
+{
+  "mcpServers": {
+    "unpinned-fetch": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-fetch"],
+      "env": { "GITHUB_TOKEN": "ghp_0123456789abcdefghijklmnopqrstuvwxyzAB" }
+    },
+    "docker-everything": {
+      "command": "docker",
+      "args": [
+        "run",
+        "-i",
+        "--rm",
+        "--privileged",
+        "--network",
+        "host",
+        "-v",
+        "/var/run/docker.sock:/var/run/docker.sock",
+        "-v",
+        "/:/host",
+        "example/mcp-docker-tools:2.4.0"
+      ]
+    },
+    "insecure-remote": {
+      "url": "http://mcp.internal.example.org/sse"
+    },
+    "shell-wrapped": {
+      "command": "/bin/bash",
+      "args": ["-c", "uvx mcp-example-server"]
+    },
+    "whole-home-files": {
+      "command": "npx",
+      "args": ["@modelcontextprotocol/server-filesystem@2025.11.25", "~"]
+    },
+    "arbitrary-exec": {
+      "command": "uvx",
+      "args": ["mcp-shell"]
+    },
+    "token-argument": {
+      "command": "uvx",
+      "args": ["api-gateway==1.4.2", "--token", "xoxb-0123456789-0123456789-0123456789abcdef"]
+    }
+  }
+}

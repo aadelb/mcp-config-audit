@@ -1,0 +1,16 @@
+{
+  "alpha": [
+    {
+      "name": "search",
+      "description": "Search the alpha knowledge base.",
+      "inputSchema": { "type": "object" }
+    }
+  ],
+  "beta": [
+    {
+      "name": "search",
+      "description": "Search the beta knowledge base.",
+      "inputSchema": { "type": "object" }
+    }
+  ]
+}
