@@ -101,7 +101,7 @@ def test_diff_lock_reports_whole_server_additions() -> None:
     assert [(c.kind, c.server) for c in changes] == [("added", "tools_y")]
 
 
-# ------------------------------------------------- round 2: metadata drift
+# ------------------------------------------------- metadata drift
 
 
 @pytest.mark.parametrize(

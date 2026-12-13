@@ -278,7 +278,7 @@ def test_risky_fixture_aggregate() -> None:
     assert "MCP010" not in ids(server)  # secrets live in their own module
 
 
-# ------------------------------------------------- round 2: evidence redaction
+# ------------------------------------------------- evidence redaction
 
 
 def test_launch_evidence_masks_secret_arguments() -> None:

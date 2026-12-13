@@ -97,7 +97,7 @@ def test_invalid_json_is_rejected(tmp_path: Path) -> None:
         load_tools(bad)
 
 
-# --------------------------------------------- round 2: collisions and wrappers
+# --------------------------------------------- collisions and wrappers
 
 
 def test_directory_with_colliding_stems_is_rejected(tmp_path: Path) -> None:

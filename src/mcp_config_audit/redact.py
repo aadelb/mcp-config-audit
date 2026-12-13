@@ -49,7 +49,7 @@ _PREFIXED_TOKEN = re.compile(
 #: it as a reference, not literal credential material.
 _REFERENCE = re.compile(r"\$\{[^}]+\}|\$[A-Za-z_][A-Za-z0-9_]*|%[A-Za-z_][A-Za-z0-9_]*%")
 #: scheme://user:password@... — the userinfo part is credential material.
-_URL_USERINFO = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*://)([^/@:\s]+(?::[^@/\s]*)?)@")
+_URL_USERINFO = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*://)((?:[^/@:\s]+(?::[^@/\s]*)?|:[^@/\s]+))@")
 
 
 def shannon_entropy(text: str) -> float:

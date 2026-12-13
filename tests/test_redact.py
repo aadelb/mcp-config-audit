@@ -55,3 +55,13 @@ def test_url_userinfo_reason_detects_and_exempts_references() -> None:
 
 def test_mask_shows_only_the_length() -> None:
     assert mask("ghp_" + "b" * 38) == "<redacted literal, 42 chars>"
+
+
+def test_redact_masks_empty_username_url_userinfo() -> None:
+    assert redact("https://:my-secret-pass@mcp.example.org/sse") == (
+        "https://<redacted userinfo>@mcp.example.org/sse"
+    )
+
+
+def test_redact_leaves_host_port_urls_alone() -> None:
+    assert redact("http://mcp.example.org:8080/sse") == "http://mcp.example.org:8080/sse"

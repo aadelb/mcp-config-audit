@@ -125,7 +125,7 @@ def test_low_entropy_long_token_not_flagged() -> None:
     assert find(mk_server(env={"V": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"})) == []
 
 
-# ------------------------------------------------- round 2: detection gaps
+# ------------------------------------------------- detection gaps
 
 
 @pytest.mark.parametrize(

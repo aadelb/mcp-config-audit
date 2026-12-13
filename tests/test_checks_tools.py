@@ -217,7 +217,7 @@ def test_audit_tool_definitions_runs_all_per_tool_checks() -> None:
     assert all(f.server == "srv" and f.tool == "bad" for f in findings)
 
 
-# ------------------------------------------- round 2: schema, title and metadata
+# ------------------------------------------- schema, title and metadata
 
 
 def test_directive_inside_inputschema_description_flagged() -> None:
@@ -278,7 +278,7 @@ def test_benign_schema_text_not_flagged() -> None:
     assert tool_field_findings(tool) == []
 
 
-# ----------------------------------------- round 2: MCP030 precision and recall
+# ----------------------------------------- MCP030 precision and recall
 
 
 def test_plain_return_only_json_not_flagged() -> None:
@@ -300,7 +300,7 @@ def test_dotted_filename_disregard_flagged() -> None:
     assert "MCP030" in tool_ids(description)
 
 
-# ------------------------- round 2: MCP031 contextual and supplementary ranges
+# ------------------------- MCP031 contextual and supplementary ranges
 
 
 @pytest.mark.parametrize(
