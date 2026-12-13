@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
+from .redact import redact
+
 
 class McpAuditError(Exception):
     """Raised for invalid or unreadable input; the CLI reports it and exits with code 2."""
@@ -64,14 +66,19 @@ def make_finding(
     evidence: str = "",
     tool: str | None = None,
 ) -> Finding:
-    """Build a finding that inherits identity and severity from its check."""
+    """Build a finding that inherits identity and severity from its check.
+
+    Message and evidence pass through :func:`mcp_config_audit.redact.redact`,
+    the single choke point that keeps credential material out of every output
+    format.
+    """
     return Finding(
         check_id=check.check_id,
         severity=check.severity,
         source=source,
         server=server,
-        message=message,
-        evidence=evidence,
+        message=redact(message),
+        evidence=redact(evidence),
         tool=tool,
     )
 
@@ -85,6 +92,7 @@ class ServerConfig:
     args: tuple[str, ...] = ()
     env: Mapping[str, str] = field(default_factory=dict)
     url: str | None = None
+    headers: Mapping[str, str] = field(default_factory=dict)
 
     @classmethod
     def from_mapping(cls, name: str, raw: Mapping[str, Any]) -> ServerConfig:
@@ -92,7 +100,8 @@ class ServerConfig:
         url = _optional_str(raw.get("url"), f"server {name!r}: 'url'")
         args = tuple(_str_list(raw.get("args", []), f"server {name!r}: 'args'"))
         env = _str_dict(raw.get("env", {}), f"server {name!r}: 'env'")
-        return cls(name=name, command=command, args=args, env=env, url=url)
+        headers = _str_dict(raw.get("headers", {}), f"server {name!r}: 'headers'")
+        return cls(name=name, command=command, args=args, env=env, url=url, headers=headers)
 
 
 @dataclass(frozen=True)

@@ -16,6 +16,14 @@ def mk_server(
     args: tuple[str, ...] = (),
     env: Mapping[str, str] | None = None,
     url: str | None = None,
+    headers: Mapping[str, str] | None = None,
 ) -> ServerConfig:
     """Build a ServerConfig quickly for check-level tests."""
-    return ServerConfig(name=name, command=command, args=args, env=dict(env or {}), url=url)
+    return ServerConfig(
+        name=name,
+        command=command,
+        args=args,
+        env=dict(env or {}),
+        url=url,
+        headers=dict(headers or {}),
+    )

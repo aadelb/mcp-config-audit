@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-from mcp_config_audit.checks_secrets import audit_secrets, shannon_entropy
+from mcp_config_audit.checks_secrets import audit_secrets
 from mcp_config_audit.models import ServerConfig
+from mcp_config_audit.redact import shannon_entropy
 from util import mk_server
 
 SOURCE = "cfg.json"
@@ -122,3 +123,57 @@ def test_shannon_entropy_uniform_and_skewed() -> None:
 
 def test_low_entropy_long_token_not_flagged() -> None:
     assert find(mk_server(env={"V": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"})) == []
+
+
+# ------------------------------------------------- round 2: detection gaps
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "--token=ghp_" + "b" * 30,
+        "Bearer sk-ant-" + "a" * 20,
+        "Authorization: Bearer xoxb-0123456789-0123456789-0123456789abcdef",
+    ],
+)
+def test_prefixed_token_anywhere_in_value_flagged(value: str) -> None:
+    results = find(mk_server(env={"AUTH": value}))
+    assert len(results) == 1
+    assert "credential prefix" in results[0][0]
+    assert value not in results[0][1]
+
+
+def test_base64_padded_literal_flagged() -> None:
+    value = "dGhpcy1pcy1hLXNlY3JldC10b2tlbg=="  # 'this-is-a-secret-token', padded
+    results = find(mk_server(env={"KEY": value}))
+    assert len(results) == 1
+    assert "high-entropy literal token" in results[0][0]
+    assert value not in results[0][1]
+
+
+def test_transport_url_userinfo_flagged() -> None:
+    token = "ghp_" + "b" * 30
+    results = find(mk_server(command=None, url=f"https://ci:{token}@mcp.example.org/sse"))
+    assert len(results) == 1
+    assert "transport URL" in results[0][0]
+    assert "URL userinfo" in results[0][0]
+    assert token not in results[0][1]
+    assert "<redacted userinfo>" in results[0][1]
+
+
+def test_transport_url_with_env_references_not_flagged() -> None:
+    url = "https://${MCP_USER}:${MCP_PASS}@mcp.example.org/sse"
+    assert find(mk_server(command=None, url=url)) == []
+
+
+def test_secret_in_headers_flagged() -> None:
+    value = "Bearer sk-ant-" + "a" * 20
+    results = find(mk_server(command="mcp-remote", headers={"Authorization": value}))
+    assert len(results) == 1
+    assert "headers['Authorization']" in results[0][0]
+    assert value not in results[0][1]
+
+
+def test_unix_path_with_high_entropy_not_flagged() -> None:
+    # '/usr/local/share/mcp-server/bin/run-index.js' has entropy 4.10 but is a path.
+    assert find(mk_server(env={"PATH_TOOL": "/usr/local/share/mcp-server/bin/run-index.js"})) == []

@@ -27,13 +27,20 @@ def test_severity_sarif_levels() -> None:
 def test_server_config_from_mapping_full() -> None:
     server = ServerConfig.from_mapping(
         "name",
-        {"command": "npx", "args": ["a", "b"], "env": {"K": "v"}, "url": "https://x.example"},
+        {
+            "command": "npx",
+            "args": ["a", "b"],
+            "env": {"K": "v"},
+            "url": "https://x.example",
+            "headers": {"Authorization": "Bearer t"},
+        },
     )
     assert server.name == "name"
     assert server.command == "npx"
     assert server.args == ("a", "b")
     assert dict(server.env) == {"K": "v"}
     assert server.url == "https://x.example"
+    assert dict(server.headers) == {"Authorization": "Bearer t"}
 
 
 def test_server_config_defaults() -> None:
@@ -42,6 +49,7 @@ def test_server_config_defaults() -> None:
     assert server.args == ()
     assert dict(server.env) == {}
     assert server.url is None
+    assert dict(server.headers) == {}
 
 
 @pytest.mark.parametrize(
@@ -53,6 +61,8 @@ def test_server_config_defaults() -> None:
         {"env": {"K": 3}},
         {"env": "nope"},
         {"url": []},
+        {"headers": "nope"},
+        {"headers": {"K": 3}},
     ],
 )
 def test_server_config_rejects_bad_shapes(raw: dict[str, object]) -> None:
@@ -122,3 +132,17 @@ def test_make_finding_inherits_check_metadata() -> None:
     assert finding.check_id == "MCP999"
     assert finding.severity is Severity.LOW
     assert finding.tool is None
+
+
+def test_make_finding_redacts_credential_material() -> None:
+    token = "ghp_" + "b" * 30
+    finding = make_finding(
+        Check(check_id="MCP999", severity=Severity.LOW, title="t", rationale="r", remediation="f"),
+        source="s.json",
+        server="srv",
+        message=f"launched {token}",
+        evidence=f"npx --token {token}",
+    )
+    assert token not in finding.message
+    assert token not in finding.evidence
+    assert "<redacted literal, " in finding.evidence
