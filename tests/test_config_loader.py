@@ -72,7 +72,29 @@ def test_directory_search_finds_nested_configs() -> None:
     names = {server.name for server in config.servers}
     assert "docs-filesystem" in names
     assert "unpinned-fetch" in names
-    assert "editor-helper" in names  # nested under project/.vscode/
+    assert "editor-helper" in names  # nested under project/editor/
+
+
+def test_directory_scan_records_each_servers_file() -> None:
+    config = load_config(FIXTURES)
+    assert len(config.sources) == len(config.servers)
+    by_server = dict(zip((server.name for server in config.servers), config.sources, strict=True))
+    assert by_server["unpinned-fetch"].name == "risky_config.json"
+    assert by_server["docs-filesystem"].name == "benign_config.json"
+    assert by_server["editor-helper"].name == "mcp.json"
+    assert all(file != config.path for file in config.sources)
+
+
+def test_single_file_sources_repeat_the_file() -> None:
+    config = load_config(FIXTURES / "risky_config.json")
+    assert config.sources == tuple([FIXTURES / "risky_config.json"] * len(config.servers))
+
+
+def test_non_utf8_config_is_rejected(tmp_path: Path) -> None:
+    latin = tmp_path / "latin.json"
+    latin.write_bytes(b'{"mcpServers": {"s": "caf\xe9"}}')  # latin-1 bytes
+    with pytest.raises(McpAuditError, match="not UTF-8"):
+        load_config(latin)
 
 
 def test_directory_skips_unparsable_files_with_warning(

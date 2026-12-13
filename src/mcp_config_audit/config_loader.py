@@ -15,10 +15,16 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class LoadedConfig:
-    """The servers parsed from one scan target."""
+    """The servers parsed from one scan target.
+
+    ``sources`` is parallel to ``servers``: the file each server was parsed
+    from, so findings in a directory scan point at the actual file instead of
+    the directory root.
+    """
 
     path: Path
     servers: tuple[ServerConfig, ...]
+    sources: tuple[Path, ...] = ()
 
 
 def load_config(path: Path) -> LoadedConfig:
@@ -30,6 +36,7 @@ def load_config(path: Path) -> LoadedConfig:
     """
     if path.is_dir():
         servers: list[ServerConfig] = []
+        sources: list[Path] = []
         found = 0
         for candidate in sorted(path.rglob("*.json")):
             try:
@@ -40,15 +47,16 @@ def load_config(path: Path) -> LoadedConfig:
             if loaded:
                 found += 1
                 servers.extend(loaded)
+                sources.extend([candidate] * len(loaded))
         if not found:
             raise McpAuditError(f"no usable MCP configuration files found under {path}")
         logger.info("config_dir_scanned root=%s files=%d servers=%d", path, found, len(servers))
-        return LoadedConfig(path=path, servers=tuple(servers))
+        return LoadedConfig(path=path, servers=tuple(servers), sources=tuple(sources))
     if not path.is_file():
         raise McpAuditError(f"path does not exist or is not a file: {path}")
     servers = _load_file(path, required=True)
     logger.info("config_loaded path=%s servers=%d", path, len(servers))
-    return LoadedConfig(path=path, servers=tuple(servers))
+    return LoadedConfig(path=path, servers=tuple(servers), sources=tuple([path] * len(servers)))
 
 
 def _load_file(path: Path, required: bool) -> list[ServerConfig]:
@@ -72,6 +80,8 @@ def _parse(path: Path) -> dict[str, Any] | None:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
         raise McpAuditError(f"invalid JSON in {path}: {exc.msg} at line {exc.lineno}") from exc
+    except UnicodeDecodeError as exc:
+        raise McpAuditError(f"{path}: not UTF-8 text ({exc.reason})") from exc
     except OSError as exc:
         raise McpAuditError(f"cannot read {path}: {exc.strerror}") from exc
     if not isinstance(raw, dict):

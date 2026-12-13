@@ -7,6 +7,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from mcp_config_audit import __version__
 from mcp_config_audit.cli import main
 from util import FIXTURES
@@ -21,10 +23,9 @@ def out(capsys) -> str:
 
 
 def test_version_flag() -> None:
-    try:
+    with pytest.raises(SystemExit) as excinfo:
         run("--version")
-    except SystemExit as exc:
-        assert exc.code == 0
+    assert excinfo.value.code == 0
 
 
 def test_scan_benign_exits_zero(capsys) -> None:
@@ -160,6 +161,32 @@ def test_verify_with_corrupt_lock_exits_two(tmp_path: Path, capsys) -> None:
     assert "invalid JSON" in capsys.readouterr().err
 
 
+def test_verify_schema_only_drift_prints_a_note(tmp_path: Path, capsys) -> None:
+    lock = tmp_path / "mcp-lock.json"
+    run("pin", str(FIXTURES / "tools_benign.json"), "-o", str(lock))
+    tools = json.loads((FIXTURES / "tools_benign.json").read_text(encoding="utf-8"))
+    tools[0]["inputSchema"]["properties"]["query"]["description"] = "The search query."
+    drifted = tmp_path / "tools_benign.json"
+    drifted.write_text(json.dumps(tools), encoding="utf-8")
+    code = run("verify", str(drifted), "--lock", str(lock))
+    assert code == 1
+    text = out(capsys)
+    assert "changed  server=tools_benign tool=search" in text
+    assert "description unchanged" in text
+    assert "schema or metadata" in text
+
+
+def test_pin_with_colliding_server_names_exits_two(tmp_path: Path) -> None:
+    entry = json.dumps([{"name": "a", "description": "d", "inputSchema": {}}])
+    (tmp_path / "alpha").mkdir()
+    (tmp_path / "alpha" / "tools.json").write_text(entry, encoding="utf-8")
+    (tmp_path / "beta").mkdir()
+    (tmp_path / "beta" / "tools.json").write_text(entry, encoding="utf-8")
+    lock = tmp_path / "lock.json"
+    assert run("pin", str(tmp_path), "-o", str(lock)) == 2
+    assert not lock.exists()
+
+
 def test_python_module_execution() -> None:
     result = subprocess.run(
         [sys.executable, "-m", "mcp_config_audit", "--version"],
@@ -169,3 +196,29 @@ def test_python_module_execution() -> None:
     )
     assert result.returncode == 0
     assert __version__ in result.stdout
+
+
+def test_scan_non_utf8_config_exits_two(tmp_path: Path, capsys) -> None:
+    latin = tmp_path / "latin.json"
+    latin.write_bytes(b'{"mcpServers": {"s": "caf\xe9"}}')
+    assert run("scan", str(latin)) == 2
+    assert "not UTF-8" in capsys.readouterr().err
+
+
+def test_directory_scan_json_reports_per_file_sources(tmp_path: Path, capsys) -> None:
+    nested = tmp_path / "nest"
+    nested.mkdir()
+    (nested / "a.json").write_text(
+        json.dumps({"mcpServers": {"alpha": {"command": "npx", "args": ["pkg"]}}}),
+        encoding="utf-8",
+    )
+    (nested / "b.json").write_text(
+        json.dumps({"mcpServers": {"beta": {"command": "npx", "args": ["pkg"]}}}),
+        encoding="utf-8",
+    )
+    assert run("scan", str(nested), "--format", "json", "--fail-on", "low") == 1
+    payload = json.loads(out(capsys))
+    sources = {finding["server"]: finding["source"] for finding in payload["findings"]}
+    assert sources["alpha"].endswith("a.json")
+    assert sources["beta"].endswith("b.json")
+    assert str(nested) not in sources.values()

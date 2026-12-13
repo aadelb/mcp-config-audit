@@ -77,3 +77,27 @@ def test_sarif_levels_match_severities() -> None:
     assert levels["MCP001"] == "error"
     assert levels["MCP002"] == "warning"
     assert levels["MCP033"] == "warning"
+
+
+def test_sarif_artifacts_are_file_uris() -> None:
+    results = sarif()["runs"][0]["results"]  # type: ignore[index]
+    uris = [
+        r["locations"][0]["physicalLocation"]["artifactLocation"]["uri"]
+        for r in results
+        if "physicalLocation" in r["locations"][0]
+    ]
+    assert uris
+    assert all(uri.startswith("file:///") for uri in uris), uris
+
+
+def test_sarif_directory_scan_cites_each_file_not_the_directory() -> None:
+    findings = audit_config(load_config(FIXTURES))
+    log = json.loads(render_sarif(findings))
+    uris = {
+        r["locations"][0]["physicalLocation"]["artifactLocation"]["uri"]
+        for r in log["runs"][0]["results"]  # type: ignore[index]
+        if "physicalLocation" in r["locations"][0]
+    }
+    assert any(uri.endswith("/risky_config.json") for uri in uris)
+    # every finding cites a file; none cites the scanned directory itself
+    assert not any(uri.rstrip("/").endswith("/fixtures") for uri in uris)

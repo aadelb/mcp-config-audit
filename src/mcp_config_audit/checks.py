@@ -24,10 +24,15 @@ CHECK_BY_ID: Mapping[str, Check] = MappingProxyType({check.check_id: check for c
 
 
 def audit_config(config: LoadedConfig) -> list[Finding]:
-    """Run every configuration-level check against all servers in the config."""
-    source = str(config.path)
+    """Run every configuration-level check against all servers in the config.
+
+    In a directory scan each finding cites the file its server came from, not
+    the directory root.
+    """
     findings: list[Finding] = []
-    for server in config.servers:
+    sources = config.sources or tuple([config.path] * len(config.servers))
+    for server, file in zip(config.servers, sources, strict=True):
+        source = str(file)
         findings.extend(audit_launch(server, source))
         findings.extend(audit_secrets(server, source))
         findings.extend(audit_scope(server, source))
