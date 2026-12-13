@@ -63,7 +63,7 @@ def build_lock(snapshots: Sequence[ServerTools]) -> Lock:
     servers: dict[str, tuple[ToolRecord, ...]] = {}
     for snapshot in snapshots:
         servers[snapshot.server] = tuple(
-            ToolRecord(name=tool.name, description=tool.description, digest=digest_of(tool))
+            ToolRecord(name=tool.name, description=tool.description or "", digest=digest_of(tool))
             for tool in snapshot.tools
         )
     return Lock(generated_at=datetime.now(UTC).isoformat(timespec="seconds"), servers=servers)

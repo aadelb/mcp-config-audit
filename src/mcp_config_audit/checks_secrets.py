@@ -23,24 +23,33 @@ CHECK_LITERAL_SECRET = Check(
 CHECKS: tuple[Check, ...] = (CHECK_LITERAL_SECRET,)
 
 TOKEN_PREFIXES: tuple[str, ...] = (
+    "sk-ant-",
     "sk-",
     "ghp_",
     "gho_",
     "ghu_",
     "ghs_",
     "github_pat_",
+    "glpat-",
     "xoxb-",
     "xoxp-",
     "xoxa-",
     "AKIA",
     "ASIA",
     "AIza",
+    "hf_",
+    "npm_",
+    "pypi-",
+    "SG.",
+    "sq0atp-",
 )
 MIN_RANDOM_LENGTH = 24
 ENTROPY_THRESHOLD = 3.9
 
 _TOKEN_CHARS = re.compile(r"[A-Za-z0-9_+/.-]+")
-_REFERENCE = re.compile(r"\$\{[^}]+\}|^\$[A-Za-z_][A-Za-z0-9_]*$|^%[A-Za-z_][A-Za-z0-9_]*%$")
+#: An environment reference ($VAR, ${VAR} or %VAR%) anywhere in the value marks
+#: it as a reference, not literal credential material.
+_REFERENCE = re.compile(r"\$\{[^}]+\}|\$[A-Za-z_][A-Za-z0-9_]*|%[A-Za-z_][A-Za-z0-9_]*%")
 
 
 def shannon_entropy(text: str) -> float:
@@ -52,7 +61,17 @@ def shannon_entropy(text: str) -> float:
 
 
 def audit_secrets(server: ServerConfig, source: str) -> Iterator[Finding]:
-    """MCP010: credential-looking literals in env values and arguments."""
+    """MCP010: credential-looking literals in the command, env values and arguments."""
+    if server.command is not None:
+        reason = _reason(server.command)
+        if reason:
+            yield make_finding(
+                CHECK_LITERAL_SECRET,
+                source=source,
+                server=server.name,
+                message=f"literal credential-looking value in the server command ({reason})",
+                evidence=_mask(server.command),
+            )
     for key, value in server.env.items():
         reason = _reason(value)
         if reason:
@@ -92,7 +111,5 @@ def _reason(value: str) -> str | None:
 
 
 def _mask(value: str) -> str:
-    """Show enough of the value to recognise it, never the whole secret."""
-    if len(value) <= 8:
-        return "***"
-    return f"{value[:4]}...{value[-2:]} ({len(value)} chars)"
+    """Evidence placeholder showing only that a literal was found and its length."""
+    return f"<redacted literal, {len(value)} chars>"

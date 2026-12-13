@@ -100,7 +100,7 @@ class ToolDef:
     """One tool from a ``tools/list`` snapshot."""
 
     name: str
-    description: str = ""
+    description: str | None = ""
     input_schema: Mapping[str, Any] = field(default_factory=dict)
 
     @classmethod
@@ -108,8 +108,10 @@ class ToolDef:
         name = raw.get("name")
         if not isinstance(name, str) or not name:
             raise McpAuditError("tool entry must have a non-empty string 'name'")
-        description = raw.get("description", "")
-        if not isinstance(description, str):
+        description = raw.get("description")
+        if description is None:
+            description = ""
+        elif not isinstance(description, str):
             raise McpAuditError(f"description of tool {name!r} must be a string")
         schema = raw.get("inputSchema", {})
         if not isinstance(schema, dict):
@@ -120,7 +122,7 @@ class ToolDef:
         """Deterministic JSON form used for pinning: sorted keys, no whitespace."""
         payload: dict[str, Any] = {
             "name": self.name,
-            "description": self.description,
+            "description": self.description or "",
             "inputSchema": dict(self.input_schema),
         }
         return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)

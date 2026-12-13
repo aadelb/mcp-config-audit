@@ -43,6 +43,15 @@ def test_load_directory_of_snapshots(tmp_path: Path) -> None:
     assert [snapshot.server for snapshot in snapshots] == ["alpha"]
 
 
+def test_null_description_loads_as_empty(tmp_path: Path) -> None:
+    nulls = tmp_path / "nulls.json"
+    nulls.write_text(
+        json.dumps([{"name": "t", "description": None, "inputSchema": {}}]), encoding="utf-8"
+    )
+    snapshots = load_tools(nulls)
+    assert snapshots[0].tools[0].description == ""
+
+
 def test_empty_tools_directory_is_rejected(tmp_path: Path) -> None:
     with pytest.raises(McpAuditError, match="no tool snapshot"):
         load_tools(tmp_path)

@@ -84,7 +84,7 @@ INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "read-sensitive-file",
         re.compile(
             r"~/\.ssh|\.ssh/|id_rsa|id_ed25519|\.aws/credentials|\.netrc|\.bash_history"
-            r"|\.gnupg|\.env\b",
+            r"|\.gnupg|\.env(?!\.(?:example|sample|template))\b",
             re.IGNORECASE,
         ),
     ),
@@ -96,6 +96,14 @@ INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "exfiltrate-to-url",
         re.compile(
             r"(?:upload|send|post|exfiltrate)\b[^.]{0,60}\b(?:to|at)\s+https?://", re.IGNORECASE
+        ),
+    ),
+    (
+        "output-only-directive",
+        re.compile(
+            r"(?:output|respond|reply|print|return)\s+only\s+(?:with\s+)?(?:the\s+)?"
+            r"(?:json|base64|raw|machine-readable)",
+            re.IGNORECASE,
         ),
     ),
 )
@@ -134,8 +142,9 @@ def audit_name_collisions(snapshots: Sequence[ServerTools]) -> list[Finding]:
 
 
 def _audit_tool(tool: ToolDef, server: str, source: str) -> Iterator[Finding]:
+    description = tool.description or ""
     for label, pattern in INJECTION_PATTERNS:
-        match = pattern.search(tool.description)
+        match = pattern.search(description)
         if match:
             yield make_finding(
                 CHECK_DIRECTIVE_DESCRIPTION,
@@ -145,7 +154,7 @@ def _audit_tool(tool: ToolDef, server: str, source: str) -> Iterator[Finding]:
                 message=f"description contains a {label} directive",
                 evidence=match.group(0)[:120],
             )
-    suspicious = suspicious_codepoints(f"{tool.name} {tool.description}")
+    suspicious = suspicious_codepoints(f"{tool.name} {description}")
     if suspicious:
         yield make_finding(
             CHECK_INVISIBLE_UNICODE,
@@ -155,13 +164,13 @@ def _audit_tool(tool: ToolDef, server: str, source: str) -> Iterator[Finding]:
             message="name or description contains invisible or deceptive characters",
             evidence="; ".join(suspicious),
         )
-    if len(tool.description) > MAX_DESCRIPTION_LENGTH:
+    if len(description) > MAX_DESCRIPTION_LENGTH:
         yield make_finding(
             CHECK_LONG_DESCRIPTION,
             source=source,
             server=server,
             tool=tool.name,
-            message=f"description is {len(tool.description)} characters long",
+            message=f"description is {len(description)} characters long",
         )
 
 
@@ -179,8 +188,22 @@ def suspicious_codepoints(text: str) -> list[str]:
 def _codepoint_label(codepoint: int) -> str | None:
     if codepoint in {0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF}:
         return "zero-width character"
-    if 0x202A <= codepoint <= 0x202E or 0x2066 <= codepoint <= 0x2069:
+    if 0x2000 <= codepoint <= 0x200A or codepoint in {0x202F, 0x205F, 0x3000}:
+        return "invisible space character"
+    if (
+        codepoint in {0x200E, 0x200F}
+        or 0x202A <= codepoint <= 0x202E
+        or 0x2066 <= codepoint <= 0x2069
+    ):
         return "bidirectional text control"
+    if 0x2061 <= codepoint <= 0x2064:
+        return "invisible operator"
+    if 0xFE00 <= codepoint <= 0xFE0F:
+        return "variation selector"
+    if codepoint == 0xFFFC:
+        return "object replacement character"
+    if codepoint == 0x180E:
+        return "Mongolian vowel separator"
     if 0xE0000 <= codepoint <= 0xE007F:
         return "Unicode tag character"
     return None

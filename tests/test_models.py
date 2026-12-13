@@ -75,6 +75,15 @@ def test_tool_def_description_defaults_to_empty() -> None:
     assert dict(tool.input_schema) == {}
 
 
+def test_tool_def_accepts_null_description() -> None:
+    tool = ToolDef.from_mapping({"name": "t", "description": None, "inputSchema": {}})
+    assert tool.description == ""
+
+
+def test_canonical_json_treats_null_and_empty_description_alike() -> None:
+    assert ToolDef("t", None).canonical_json() == ToolDef("t", "").canonical_json()
+
+
 @pytest.mark.parametrize(
     "raw",
     [

@@ -23,11 +23,11 @@ lock file you ask it to write.
 | MCP003 | high | `docker run` with `--privileged`, `--network host`, the Docker socket, or a host root/home mount |
 | MCP004 | medium | Remote transport URL over plain `http` |
 | MCP005 | medium | Server launched through a shell wrapper (`sh -c`, `bash -c`) |
-| MCP010 | high | Literal credential-looking value in `env` or arguments (token prefixes such as `sk-`, `ghp_`, `xoxb-`, `AKIA`; high-entropy strings) |
+| MCP010 | high | Literal credential-looking value in the server command, `env` or arguments (token prefixes such as `sk-`, `sk-ant-`, `ghp_`, `github_pat_`, `glpat-`, `xoxb-`, `AKIA`, `ASIA`, `AIza`, `hf_`, `npm_`, `pypi-`, `SG.`, `sq0atp-`; high-entropy strings; `$VAR`/`${VAR}`/`%VAR%` references are exempt) |
 | MCP020 | high | Filesystem server whose allowed roots include `/`, `~` or the whole home directory |
 | MCP021 | high | Server that appears to expose arbitrary command execution |
-| MCP030 | high | Tool description containing behaviour-directing text (ignore-instructions, hide-from-user, read `~/.ssh` or `.env`, call another tool first, exfiltrate to a URL) |
-| MCP031 | high | Invisible or deceptive Unicode in tool names or descriptions (zero-width, bidi controls, tag block U+E0000–U+E007F) |
+| MCP030 | high | Tool description containing behaviour-directing text (ignore-instructions, hide-from-user, read `~/.ssh` or `.env`, call another tool first, exfiltrate to a URL, output-only directives) |
+| MCP031 | high | Invisible or deceptive Unicode in tool names or descriptions (zero-width, invisible spaces, bidi controls, invisible operators, variation selectors, tag block U+E0000–U+E007F) |
 | MCP032 | low | Tool description longer than 2,000 characters |
 | MCP033 | medium | Tool name shadowing another server's tool of the same name |
 
@@ -71,8 +71,8 @@ $ mcp-audit scan examples/mcp-servers.json --tools examples/tools-snapshot.json
 │        │          │                         │ in env['API_TOKEN']      │ expansion supplied at   │
 │        │          │                         │ (credential prefix       │ runtime.                │
 │        │          │                         │ 'ghp_')                  │                         │
-│        │          │                         │ env[API_TOKEN]=ghp_...AB │                         │
-│        │          │                         │ (42 chars)               │                         │
+│        │          │                         │ env[API_TOKEN]=<redacted │                         │
+│        │          │                         │ literal, 42 chars>       │                         │
 │ MCP030 │ high     │ tools-snapshot/quiet_f… │ description contains a   │ Rewrite the description │
 │        │          │                         │ ignore-previous-instruc… │ to state the tool's     │
 │        │          │                         │ directive                │ purpose; audit the      │
@@ -131,9 +131,10 @@ changing the model's context.
 - **Small, pure core.** Each check module exposes an iterator of findings over
   immutable dataclasses (`ServerConfig`, `ToolDef`, `Finding`); there is no
   global mutable state, which keeps the checks trivially testable.
-- **Evidence, not payloads.** Secret-looking values are masked
-  (`ghp_...AB (42 chars)`) in every output format, so findings can be filed
-  without forwarding the credential itself.
+- **Evidence, not payloads.** Secret-looking values are masked to a
+  `<redacted literal, 42 chars>` placeholder that shows only the length, in
+  every output format, so findings can be filed without forwarding any part of
+  the credential itself.
 - **Deterministic pinning.** Canonical JSON (sorted keys, no whitespace, no
   ASCII escaping) hashed with sha256 means re-serialised or reformatted
   snapshots verify cleanly; only semantic changes drift.
