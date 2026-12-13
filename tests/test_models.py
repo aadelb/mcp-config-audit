@@ -94,6 +94,62 @@ def test_canonical_json_treats_null_and_empty_description_alike() -> None:
     assert ToolDef("t", None).canonical_json() == ToolDef("t", "").canonical_json()
 
 
+def test_tool_def_parses_title_annotations_and_output_schema() -> None:
+    tool = ToolDef.from_mapping(
+        {
+            "name": "t",
+            "description": "d",
+            "inputSchema": {"type": "object"},
+            "title": "Title",
+            "annotations": {"readOnlyHint": True, "destructiveHint": False},
+            "outputSchema": {"type": "object"},
+        }
+    )
+    assert tool.title == "Title"
+    assert dict(tool.annotations) == {"readOnlyHint": True, "destructiveHint": False}
+    assert dict(tool.output_schema) == {"type": "object"}
+
+
+def test_canonical_json_covers_title_annotations_and_output_schema() -> None:
+    base = {"name": "t", "description": "d", "inputSchema": {}}
+    pinned = ToolDef.from_mapping(base)
+    for mutation in (
+        {"title": "Changed"},
+        {"annotations": {"readOnlyHint": False}},
+        {"outputSchema": {"type": "array"}},
+    ):
+        mutated = ToolDef.from_mapping({**base, **mutation})
+        assert mutated.canonical_json() != pinned.canonical_json(), mutation
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        {"name": "t", "title": 7},
+        {"name": "t", "annotations": []},
+        {"name": "t", "outputSchema": "nope"},
+    ],
+)
+def test_tool_def_rejects_bad_metadata_shapes(raw: dict[str, object]) -> None:
+    with pytest.raises(McpAuditError):
+        ToolDef.from_mapping(raw)
+
+
+def test_text_fields_cover_description_title_and_schema_strings() -> None:
+    tool = ToolDef(
+        name="fetch",
+        description="Fetch it.",
+        title="Fetch",
+        input_schema={"properties": {"q": {"description": "the query"}}},
+        output_schema={"type": "object"},
+    )
+    fields = dict(tool.text_fields())
+    assert fields["description"] == "Fetch it."
+    assert fields["title"] == "Fetch"
+    assert "the query" in fields["inputSchema"]
+    assert "object" in fields["outputSchema"]
+
+
 @pytest.mark.parametrize(
     "raw",
     [

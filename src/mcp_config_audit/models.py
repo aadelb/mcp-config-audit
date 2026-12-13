@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
@@ -111,6 +111,9 @@ class ToolDef:
     name: str
     description: str | None = ""
     input_schema: Mapping[str, Any] = field(default_factory=dict)
+    title: str | None = None
+    annotations: Mapping[str, Any] = field(default_factory=dict)
+    output_schema: Mapping[str, Any] = field(default_factory=dict)
 
     @classmethod
     def from_mapping(cls, raw: Mapping[str, Any]) -> ToolDef:
@@ -122,10 +125,26 @@ class ToolDef:
             description = ""
         elif not isinstance(description, str):
             raise McpAuditError(f"description of tool {name!r} must be a string")
+        title = raw.get("title")
+        if title is not None and not isinstance(title, str):
+            raise McpAuditError(f"title of tool {name!r} must be a string")
         schema = raw.get("inputSchema", {})
         if not isinstance(schema, dict):
             raise McpAuditError(f"inputSchema of tool {name!r} must be an object")
-        return cls(name=name, description=description, input_schema=schema)
+        annotations = raw.get("annotations", {})
+        if not isinstance(annotations, dict):
+            raise McpAuditError(f"annotations of tool {name!r} must be an object")
+        output_schema = raw.get("outputSchema", {})
+        if not isinstance(output_schema, dict):
+            raise McpAuditError(f"outputSchema of tool {name!r} must be an object")
+        return cls(
+            name=name,
+            description=description,
+            input_schema=schema,
+            title=title,
+            annotations=annotations,
+            output_schema=output_schema,
+        )
 
     def canonical_json(self) -> str:
         """Deterministic JSON form used for pinning: sorted keys, no whitespace."""
@@ -133,8 +152,31 @@ class ToolDef:
             "name": self.name,
             "description": self.description or "",
             "inputSchema": dict(self.input_schema),
+            "title": self.title or "",
+            "annotations": dict(self.annotations),
+            "outputSchema": dict(self.output_schema),
         }
         return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+    def text_fields(self) -> tuple[tuple[str, str], ...]:
+        """(label, text) pairs for every human/model-readable text surface of the tool.
+
+        Covers the description, the title and every string inside the input and
+        output schemas (property names, descriptions, defaults, enum values), so
+        directive and hidden-character checks see the whole tool definition.
+        """
+        fields = [
+            ("description", self.description or ""),
+            ("title", self.title or ""),
+        ]
+        for label, schema in (
+            ("inputSchema", self.input_schema),
+            ("outputSchema", self.output_schema),
+        ):
+            strings = list(_collect_strings(schema))
+            if strings:
+                fields.append((label, " ".join(strings)))
+        return tuple((label, text) for label, text in fields if text)
 
 
 def _optional_str(value: Any, what: str) -> str | None:
@@ -143,6 +185,19 @@ def _optional_str(value: Any, what: str) -> str | None:
     if not isinstance(value, str):
         raise McpAuditError(f"{what} must be a string")
     return value
+
+
+def _collect_strings(node: Any) -> Iterator[str]:
+    """Every string inside a JSON value: mappings yield keys and values too."""
+    if isinstance(node, str):
+        yield node
+    elif isinstance(node, dict):
+        for key, value in node.items():
+            yield str(key)
+            yield from _collect_strings(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from _collect_strings(value)
 
 
 def _str_list(value: Any, what: str) -> list[str]:

@@ -17,11 +17,15 @@ from .drift import build_lock, diff_lock, load_lock, lock_to_json
 from .models import McpAuditError, Severity
 from .report import breaches, render_json, render_table, summarise
 from .sarif import render_sarif
-from .tools_loader import ServerTools, load_tools
+from .tools_loader import ServerTools, load_tools, merge_snapshots
 
 logger = logging.getLogger(__name__)
 
 _HANDLER_STYLE = {"added": "yellow", "removed": "red", "changed": "cyan"}
+_SCHEMA_ONLY_NOTE = (
+    "description unchanged; the drift is in the tool's schema or metadata "
+    "(the pinned digest covers inputSchema, outputSchema, title and annotations)"
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -136,7 +140,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
             style=_HANDLER_STYLE[change.kind],
         )
         if change.kind == "changed":
-            console.print(change.diff(), markup=False)
+            diff = change.diff()
+            console.print(diff if diff.strip() else _SCHEMA_ONLY_NOTE, markup=False)
     kinds = [change.kind for change in changes]
     logger.info(
         "verify_complete added=%d removed=%d changed=%d",
@@ -170,7 +175,7 @@ def _load_all_tools(paths: Sequence[Path] | None) -> tuple[ServerTools, ...]:
     snapshots: list[ServerTools] = []
     for path in paths or ():
         snapshots.extend(load_tools(path))
-    return tuple(snapshots)
+    return merge_snapshots(snapshots)
 
 
 def _configure_logging(verbose: bool, quiet: bool) -> None:

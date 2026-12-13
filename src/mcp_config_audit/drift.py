@@ -59,9 +59,15 @@ def digest_of(tool: ToolDef) -> str:
 
 
 def build_lock(snapshots: Sequence[ServerTools]) -> Lock:
-    """Build a lock from one or more tool snapshots."""
+    """Build a lock from one or more tool snapshots.
+
+    Duplicate server names are rejected: keying by name would otherwise let a
+    colliding file stem silently overwrite an earlier server's pinned tools.
+    """
     servers: dict[str, tuple[ToolRecord, ...]] = {}
     for snapshot in snapshots:
+        if snapshot.server in servers:
+            raise McpAuditError(f"duplicate server {snapshot.server!r} in snapshots to pin")
         servers[snapshot.server] = tuple(
             ToolRecord(name=tool.name, description=tool.description or "", digest=digest_of(tool))
             for tool in snapshot.tools
@@ -93,6 +99,8 @@ def load_lock(path: Path) -> Lock:
         raise McpAuditError(
             f"invalid JSON in lock file {path}: {exc.msg} at line {exc.lineno}"
         ) from exc
+    except UnicodeDecodeError as exc:
+        raise McpAuditError(f"lock file {path}: not UTF-8 text ({exc.reason})") from exc
     except OSError as exc:
         raise McpAuditError(f"cannot read lock file {path}: {exc.strerror}") from exc
     if not isinstance(raw, dict) or raw.get("version") != LOCK_VERSION:

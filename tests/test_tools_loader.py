@@ -95,3 +95,33 @@ def test_invalid_json_is_rejected(tmp_path: Path) -> None:
     bad.write_text("{", encoding="utf-8")
     with pytest.raises(McpAuditError, match="invalid JSON"):
         load_tools(bad)
+
+
+# --------------------------------------------- round 2: collisions and wrappers
+
+
+def test_directory_with_colliding_stems_is_rejected(tmp_path: Path) -> None:
+    entry = json.dumps([{"name": "a", "description": "d", "inputSchema": {}}])
+    (tmp_path / "alpha").mkdir()
+    (tmp_path / "alpha" / "tools.json").write_text(entry, encoding="utf-8")
+    (tmp_path / "beta").mkdir()
+    (tmp_path / "beta" / "tools.json").write_text(entry, encoding="utf-8")
+    with pytest.raises(McpAuditError, match="server 'tools' appears in both"):
+        load_tools(tmp_path)
+
+
+def test_tools_wrapper_only_when_sole_key(tmp_path: Path) -> None:
+    entry = [{"name": "a", "description": "d", "inputSchema": {}}]
+    mixed = tmp_path / "mixed.json"
+    mixed.write_text(json.dumps({"tools": entry, "other": entry}), encoding="utf-8")
+    snapshots = load_tools(mixed)
+    # "tools" alongside a sibling is a server name in a mapping, not a wrapper.
+    assert sorted(snapshot.server for snapshot in snapshots) == ["other", "tools"]
+    assert all(len(snapshot.tools) == 1 for snapshot in snapshots)
+
+
+def test_non_utf8_snapshot_is_rejected(tmp_path: Path) -> None:
+    latin = tmp_path / "latin.json"
+    latin.write_bytes(b'[{"name": "a", "description": "caf\xe9"}]')
+    with pytest.raises(McpAuditError, match="not UTF-8"):
+        load_tools(latin)

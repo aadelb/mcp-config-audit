@@ -101,6 +101,31 @@ def test_diff_lock_reports_whole_server_additions() -> None:
     assert [(c.kind, c.server) for c in changes] == [("added", "tools_y")]
 
 
+# ------------------------------------------------- round 2: metadata drift
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        {"annotations": {"readOnlyHint": True}},
+        {"output_schema": {"type": "object"}},
+        {"title": "Search"},
+    ],
+)
+def test_metadata_only_change_drifts(mutation: dict[str, object]) -> None:
+    lock = build_lock([snap()])
+    changed_tool = ToolDef(
+        name="search", description="Search things.", input_schema={"type": "object"}, **mutation
+    )
+    changes = diff_lock(lock, [snap(tools=[changed_tool, TOOLS[1]])])
+    assert [(c.kind, c.server, c.name) for c in changes] == [("changed", "tools_x", "search")]
+
+
+def test_build_lock_rejects_duplicate_server_names() -> None:
+    with pytest.raises(McpAuditError, match="duplicate server"):
+        build_lock([snap(server="tools_x"), snap(server="tools_x")])
+
+
 def test_load_lock_rejects_wrong_version(tmp_path: Path) -> None:
     path = tmp_path / "lock.json"
     path.write_text(json.dumps({"version": 99, "servers": {}}), encoding="utf-8")
@@ -119,4 +144,11 @@ def test_load_lock_rejects_invalid_json(tmp_path: Path) -> None:
     path = tmp_path / "lock.json"
     path.write_text("{", encoding="utf-8")
     with pytest.raises(McpAuditError, match="invalid JSON"):
+        load_lock(path)
+
+
+def test_load_lock_rejects_non_utf8(tmp_path: Path) -> None:
+    path = tmp_path / "lock.json"
+    path.write_bytes(b'{"version": 1, "servers": "caf\xe9"}')
+    with pytest.raises(McpAuditError, match="not UTF-8"):
         load_lock(path)
