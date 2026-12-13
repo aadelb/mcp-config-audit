@@ -51,6 +51,14 @@ def ids(server: ServerConfig) -> list[str]:
         ("/usr/bin/npx", ("pkg",), True),
         ("python", ("-m", "server"), False),
         ("pipx", ("install", "pkg"), False),
+        # runner configuration flags are not the package spec
+        ("npx", ("--cache=/tmp/cache", "pkg@1.0.0"), False),
+        ("npx", ("--userconfig=/opt/foo@1.0.0", "evil"), True),
+        # a == anywhere in the arguments does not pin uvx
+        ("uvx", ("unpinned", "--filter", "a==b"), True),
+        # floating npm ranges are not exact pins
+        ("npx", ("pkg@1",), True),
+        ("npx", ("pkg@1.2",), True),
     ],
 )
 def test_unpinned_runner(command: str, args: tuple[str, ...], expected: bool) -> None:
@@ -69,6 +77,12 @@ def test_scoped_package_without_version_is_unpinned() -> None:
 
 def test_server_without_command_is_skipped() -> None:
     assert list(check_unpinned_runner(mk_server(command=None, url="https://x"), SOURCE)) == []
+
+
+def test_pipx_run_evidence_keeps_the_run_subcommand() -> None:
+    server = mk_server(command="pipx", args=("run", "pycowsay"))
+    findings = list(check_unpinned_runner(server, SOURCE))
+    assert findings[0].evidence == "pipx run pycowsay"
 
 
 # ---------------------------------------------------------------- MCP002
@@ -101,6 +115,19 @@ def test_docker_privileged() -> None:
     assert [f.message for f in findings if "privileged" in f.message]
 
 
+def test_docker_privileged_with_explicit_value() -> None:
+    findings = list(
+        check_docker(mk_server(command="docker", args=("run", "--privileged=true", "img")), SOURCE)
+    )
+    assert any("privileged" in f.message for f in findings)
+
+
+def test_docker_global_flags_before_run() -> None:
+    args = ("-H", "tcp://127.0.0.1:2375", "run", "--privileged", "img")
+    findings = list(check_docker(mk_server(command="docker", args=args), SOURCE))
+    assert any("privileged" in f.message for f in findings)
+
+
 def test_docker_host_network_forms() -> None:
     for args in (
         ("run", "--network", "host", "img"),
@@ -115,9 +142,15 @@ def test_docker_host_network_forms() -> None:
     "mount",
     [
         ("-v", "/var/run/docker.sock:/var/run/docker.sock"),
+        ("-v", "/run/docker.sock:/sock"),
         ("--volume=/var/run/docker.sock:/var/run/docker.sock",),
+        ("--volume=/run/docker.sock:/sock",),
         ("--mount", "type=bind,source=/var/run/docker.sock,target=/var/run/docker.sock"),
-        ("--mount=source=/var/run/docker.sock,target=/x",),
+        (
+            "--mount",
+            "type=bind,source=/run/docker.sock,target=/sock",
+        ),
+        ("--mount=source=/run/docker.sock,target=/x",),
     ],
 )
 def test_docker_socket_mount(mount: tuple[str, ...]) -> None:
@@ -127,7 +160,7 @@ def test_docker_socket_mount(mount: tuple[str, ...]) -> None:
 
 @pytest.mark.parametrize(
     "host",
-    ["/", "~", "$HOME"],
+    ["/", "~", "$HOME", "~/", "/.", "//", "/srv/.."],
 )
 def test_docker_wide_host_mounts(host: str) -> None:
     findings = list(
@@ -136,6 +169,13 @@ def test_docker_wide_host_mounts(host: str) -> None:
         )
     )
     assert any("bind mount" in f.message for f in findings), host
+
+
+def test_docker_attached_volume_flag() -> None:
+    findings = list(
+        check_docker(mk_server(command="docker", args=("run", "-v/:/host", "img")), SOURCE)
+    )
+    assert any("bind mount" in f.message for f in findings)
 
 
 def test_docker_actual_home_mount() -> None:
@@ -180,7 +220,9 @@ def test_docker_other_subcommands_ignored() -> None:
     ("url", "expected"),
     [
         ("http://mcp.example.org/sse", True),
+        ("ws://mcp.example.org/ws", True),
         ("https://mcp.example.org/sse", False),
+        ("wss://mcp.example.org/ws", False),
         ("http://localhost:3333/mcp", False),
         ("http://127.0.0.1:8080", False),
     ],
@@ -192,6 +234,13 @@ def test_plain_http_transport(url: str, expected: bool) -> None:
         assert findings[0].check_id == "MCP004"
 
 
+def test_plain_transport_message_names_the_scheme() -> None:
+    findings = list(
+        check_plain_http_transport(mk_server(command=None, url="ws://mcp.example.org/ws"), SOURCE)
+    )
+    assert "plain ws" in findings[0].message
+
+
 # ---------------------------------------------------------------- MCP005
 
 
@@ -201,8 +250,12 @@ def test_plain_http_transport(url: str, expected: bool) -> None:
         ("/bin/bash", ("-c", "uvx server"), True),
         ("sh", ("-c", "echo hi"), True),
         ("zsh", ("-c", "x"), True),
+        ("bash", ("-lc", "x"), True),
+        ("sh", ("-ec", "set -e; x"), True),
+        ("cmd", ("/c", "del x"), True),
+        ("cmd.exe", ("/c", "del x"), True),
+        ("pwsh", ("-c", "x"), True),
         ("npx.exe", ("-c", "x"), False),
-        ("bash", ("-lc", "x"), False),
         ("python", ("-c", "print(1)"), False),
     ],
 )
@@ -213,8 +266,59 @@ def test_shell_wrapper(command: str, args: tuple[str, ...], expected: bool) -> N
         assert findings[0].check_id == "MCP005"
 
 
+def test_shell_wrapper_message_names_the_flag() -> None:
+    findings = list(check_shell_wrapper(mk_server(command="bash", args=("-lc", "x")), SOURCE))
+    assert "bash -lc" in findings[0].message
+
+
 def test_risky_fixture_aggregate() -> None:
     server = mk_server(command="npx", args=("-y", "pkg"), env={"T": "ghp_" + "a" * 36})
     assert "MCP001" in ids(server)
     assert "MCP002" in ids(server)
     assert "MCP010" not in ids(server)  # secrets live in their own module
+
+
+# ------------------------------------------------- round 2: evidence redaction
+
+
+def test_launch_evidence_masks_secret_arguments() -> None:
+    token = "sk-ant-" + "a" * 20
+    findings = list(
+        check_unpinned_runner(
+            mk_server(command="npx", args=("-y", "my-mcp", "--api-key", token)), SOURCE
+        )
+    )
+    assert findings and findings[0].check_id == "MCP001"
+    assert token not in findings[0].evidence
+    assert "<redacted literal, " in findings[0].evidence
+
+
+def test_transport_evidence_masks_url_credentials() -> None:
+    findings = list(
+        check_plain_http_transport(
+            mk_server(command=None, url="http://ci:supersecretpw@mcp.example.org/sse"), SOURCE
+        )
+    )
+    assert findings and findings[0].check_id == "MCP004"
+    assert "supersecretpw" not in findings[0].evidence
+    assert "<redacted userinfo>" in findings[0].evidence
+
+
+def test_shell_wrapper_evidence_masks_secrets() -> None:
+    token = "ghp_" + "b" * 30
+    findings = list(
+        check_shell_wrapper(
+            mk_server(command="bash", args=("-c", f"curl -H auth:{token} https://x.example")),
+            SOURCE,
+        )
+    )
+    assert findings and findings[0].check_id == "MCP005"
+    assert token not in findings[0].evidence
+    assert "<redacted literal, " in findings[0].evidence
+
+
+def test_benign_evidence_passes_through_unmasked() -> None:
+    findings = list(
+        check_unpinned_runner(mk_server(command="npx", args=("pkg", "/srv/wiki")), SOURCE)
+    )
+    assert findings[0].evidence == "npx pkg /srv/wiki"

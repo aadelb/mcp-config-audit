@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-import os
 from collections.abc import Iterator
 
+from .checks_launch import package_spec
 from .models import Check, Finding, ServerConfig, Severity, make_finding
+from .paths import command_basename, wide_host_path
 
 CHECK_WIDE_FILESYSTEM_ROOT = Check(
     check_id="MCP020",
@@ -46,7 +47,7 @@ def check_filesystem_roots(server: ServerConfig, source: str) -> Iterator[Findin
     if not any(_FILESYSTEM_MARKER in token.lower() for token in tokens):
         return
     for root in _positional_roots(server.args):
-        if _is_wide_root(root):
+        if wide_host_path(root):
             yield make_finding(
                 CHECK_WIDE_FILESYSTEM_ROOT,
                 source=source,
@@ -57,8 +58,12 @@ def check_filesystem_roots(server: ServerConfig, source: str) -> Iterator[Findin
 
 
 def check_arbitrary_exec(server: ServerConfig, source: str) -> Iterator[Finding]:
-    """MCP021: servers that look like arbitrary command execution wrappers."""
-    for token in _tokens(server):
+    """MCP021: servers whose command or package name looks like an execution wrapper.
+
+    Only identity tokens (the command name and the runner's package spec) are
+    matched; ordinary arguments such as data paths are not the server's identity.
+    """
+    for token in _identity_tokens(server):
         lowered = token.lower()
         for marker in _EXEC_MARKERS:
             if marker in lowered:
@@ -79,6 +84,22 @@ def _tokens(server: ServerConfig) -> tuple[str, ...]:
     return (command, *server.args)
 
 
+def _identity_tokens(server: ServerConfig) -> tuple[str, ...]:
+    """The command name plus, for package runners, the package they launch."""
+    if server.command is None:
+        return ()
+    base = command_basename(server.command)
+    tokens = [base]
+    args = server.args
+    if base == "pipx" and args[:1] == ("run",):
+        args = args[1:]
+    if base in {"npx", "bunx", "uvx", "pipx"}:
+        spec = package_spec(args)
+        if spec is not None:
+            tokens.append(spec)
+    return tuple(tokens)
+
+
 def _positional_roots(args: tuple[str, ...]) -> Iterator[str]:
     """Candidate allowed roots: non-flag arguments other than the package spec."""
     for arg in args:
@@ -87,13 +108,3 @@ def _positional_roots(args: tuple[str, ...]) -> Iterator[str]:
         if _FILESYSTEM_MARKER in arg.lower():
             continue
         yield arg
-
-
-def _is_wide_root(root: str) -> bool:
-    if root in {"/", "~", "$HOME", "~/"}:
-        return True
-    try:
-        home = os.path.expanduser("~")
-        return bool(root) and os.path.abspath(os.path.expanduser(root)) == os.path.abspath(home)
-    except RuntimeError:  # home directory cannot be determined
-        return False
